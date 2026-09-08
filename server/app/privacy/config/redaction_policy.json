@@ -1,0 +1,35 @@
+{
+  "_comment": "Redaction policy table. Keys are pii_type values (from OCR) or VLM labels. Strategies: 'full', 'partial', 'blur', 'blackbox'. To change a strategy, edit here — no pipeline code changes needed.",
+
+  "pii_types": {
+    "password":      { "strategy": "full",    "placeholder": "[REDACTED:PASSWORD]" },
+    "password_mask": { "strategy": "full",    "placeholder": "[REDACTED:PASSWORD]" },
+    "email":         { "strategy": "partial", "placeholder": null },
+    "phone":         { "strategy": "full",    "placeholder": "[REDACTED:PHONE]" },
+    "ssn":           { "strategy": "full",    "placeholder": "[REDACTED:SSN]" },
+    "credit_card":   { "strategy": "full",    "placeholder": "[REDACTED:CREDIT_CARD]" },
+    "name":          { "strategy": "full",    "placeholder": "[REDACTED:NAME]" },
+    "address":       { "strategy": "full",    "placeholder": "[REDACTED:ADDRESS]" }
+  },
+
+  "vlm_labels": {
+    "face": { "strategy": "blackbox", "placeholder": null }
+  },
+
+  "dom_input_types": {
+    "password":    { "strategy": "full",    "placeholder": "[REDACTED:PASSWORD]",    "pii_type": "password" },
+    "email":       { "strategy": "partial", "placeholder": null,                     "pii_type": "email" },
+    "tel":         { "strategy": "full",    "placeholder": "[REDACTED:PHONE]",       "pii_type": "phone" },
+    "credit-card": { "strategy": "full",    "placeholder": "[REDACTED:CREDIT_CARD]", "pii_type": "credit_card" }
+  },
+
+  "image_redaction": {
+    "default_method": "blackbox",
+    "blur_radius": 15
+  },
+
+  "fusion": {
+    "iou_threshold": 0.5,
+    "ocr_min_confidence": 0.5
+  }
+}
