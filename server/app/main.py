@@ -9,6 +9,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from .fusion.matcher import fuse_context
+from .fusion.schemas import UnifiedContext
 from .vision.ollama_vlm import OllamaVisionModel
 from .vision.schemas import VisionContext
 
@@ -61,6 +63,26 @@ class VisionRequest(BaseModel):
     pageContext: SanitizedPageContext
 
     screenshotRedactedDataUrl: str
+
+
+class FusionRequest(BaseModel):
+    """
+    Input to the Context Fusion layer.
+
+    domElements:
+        Sanitized DOM elements from the browser extension.
+
+    visionContext:
+        VisionContext produced by Dev 1's VLM layer.
+    """
+
+    pageType: str
+
+    domElements: list[dict[str, Any]] = Field(
+        default_factory=list,
+    )
+
+    visionContext: VisionContext
 
 
 @app.get("/health")
@@ -118,6 +140,25 @@ async def analyze_page(
     )
 
     return result
+
+
+@app.post(
+    "/agent/fusion",
+    response_model=UnifiedContext,
+)
+async def fuse_page_context(
+    request: FusionRequest,
+) -> UnifiedContext:
+    """
+    Combine sanitized DOM information with VisionContext.
+
+    The matcher performs one-to-one DOM <-> vision matching.
+    """
+
+    return fuse_context(
+        dom_elements=request.domElements,
+        vision_context=request.visionContext,
+    )
 
 
 def find_privacy_violations(

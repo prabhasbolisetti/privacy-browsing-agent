@@ -4,10 +4,6 @@ from pydantic import BaseModel, Field
 
 
 class FusedBoundingBox(BaseModel):
-    """
-    Visual bounding box inherited from VisionContext.
-    """
-
     x: float
     y: float
     width: float
@@ -16,15 +12,14 @@ class FusedBoundingBox(BaseModel):
 
 class FusedElement(BaseModel):
     """
-    A browser element after DOM + vision fusion.
+    Unified representation of one browser element.
 
     domId:
-        Identifier supplied by the browser/DOM layer.
+        Original sanitized DOM element ID.
 
     visionId:
-        Identifier supplied by the vision layer.
-
-    These identifiers must remain distinct.
+        Vision-local ID assigned by the VLM.
+        This must never be confused with domId.
     """
 
     domId: str = Field(
@@ -57,19 +52,22 @@ class FusedElement(BaseModel):
         default=None,
         ge=0.0,
         le=1.0,
-        description="Confidence that DOM and vision elements match.",
+        description=(
+            "Confidence that the DOM element and "
+            "vision element represent the same element."
+        ),
     )
 
 
 class UnifiedContext(BaseModel):
     """
-    Combined understanding of the browser page.
+    Combined DOM + vision representation.
 
-    This is the output of Dev 2 Context Fusion.
+    This is the output of Dev 2's Context Fusion layer.
     """
 
     pageType: str
 
     elements: list[FusedElement] = Field(
-        default_factory=list
+        default_factory=list,
     )

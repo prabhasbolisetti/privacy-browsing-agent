@@ -20,8 +20,14 @@ MIN_MATCH_SCORE = 0.60
 
 def normalize_text(value: Any) -> str:
     """
-    Normalize visible text before comparison.
+    Normalize text before comparison.
+
+    Example:
+        "  Add   To Cart  "
+        ->
+        "add to cart"
     """
+
     if not isinstance(value, str):
         return ""
 
@@ -34,8 +40,10 @@ def normalize_text(value: Any) -> str:
 
 def normalize_type(value: Any) -> str:
     """
-    Normalize common DOM and vision element types.
+    Normalize DOM and vision element types
+    into a common vocabulary.
     """
+
     if not isinstance(value, str):
         return "unknown"
 
@@ -56,7 +64,10 @@ def normalize_type(value: Any) -> str:
         "h3": "heading",
     }
 
-    return aliases.get(value, value)
+    return aliases.get(
+        value,
+        value,
+    )
 
 
 def text_similarity(
@@ -64,21 +75,31 @@ def text_similarity(
     second: Any,
 ) -> float:
     """
-    Simple deterministic text similarity.
+    Compare two text values.
 
-    1.0 = exact normalized match
-    0.0 = no useful text match
+    Exact match:
+        1.0
+
+    Partial containment:
+        0.8
+
+    No useful match:
+        0.0
     """
-    a = normalize_text(first)
-    b = normalize_text(second)
 
-    if not a or not b:
+    first_text = normalize_text(first)
+    second_text = normalize_text(second)
+
+    if not first_text or not second_text:
         return 0.0
 
-    if a == b:
+    if first_text == second_text:
         return 1.0
 
-    if a in b or b in a:
+    if (
+        first_text in second_text
+        or second_text in first_text
+    ):
         return 0.8
 
     return 0.0
@@ -89,29 +110,38 @@ def type_similarity(
     second: Any,
 ) -> float:
     """
-    Compare normalized DOM and vision element types.
+    Compare normalized element types.
     """
-    a = normalize_type(first)
-    b = normalize_type(second)
 
-    if a == "unknown" or b == "unknown":
+    first_type = normalize_type(first)
+    second_type = normalize_type(second)
+
+    if (
+        first_type == "unknown"
+        or second_type == "unknown"
+    ):
         return 0.0
 
-    return 1.0 if a == b else 0.0
+    return (
+        1.0
+        if first_type == second_type
+        else 0.0
+    )
 
 
 def extract_bbox(
     element: dict[str, Any],
 ) -> dict[str, float] | None:
     """
-    Extract a bounding box from common DOM representations.
+    Extract a bounding box from either:
 
-    Supported:
-        bbox: {x, y, width, height}
+        {"bbox": {...}}
 
-    Also supported:
-        x, y, width, height
+    or directly from:
+
+        {"x": ..., "y": ..., "width": ..., "height": ...}
     """
+
     bbox = element.get("bbox")
 
     if not isinstance(bbox, dict):
@@ -132,12 +162,13 @@ def extract_bbox(
 
     try:
         return {
-            "x": float(bbox["x"]),
-            "y": float(bbox["y"]),
-            "width": float(bbox["width"]),
-            "height": float(bbox["height"]),
+            key: float(bbox[key])
+            for key in required
         }
-    except (TypeError, ValueError):
+    except (
+        TypeError,
+        ValueError,
+    ):
         return None
 
 
@@ -146,29 +177,48 @@ def bbox_iou(
     second: dict[str, float] | None,
 ) -> float:
     """
-    Calculate intersection-over-union between two boxes.
+    Calculate Intersection over Union (IoU)
+    between two bounding boxes.
     """
+
     if first is None or second is None:
         return 0.0
 
-    first_x2 = first["x"] + first["width"]
-    first_y2 = first["y"] + first["height"]
+    first_x2 = (
+        first["x"]
+        + first["width"]
+    )
 
-    second_x2 = second["x"] + second["width"]
-    second_y2 = second["y"] + second["height"]
+    first_y2 = (
+        first["y"]
+        + first["height"]
+    )
+
+    second_x2 = (
+        second["x"]
+        + second["width"]
+    )
+
+    second_y2 = (
+        second["y"]
+        + second["height"]
+    )
 
     intersection_x1 = max(
         first["x"],
         second["x"],
     )
+
     intersection_y1 = max(
         first["y"],
         second["y"],
     )
+
     intersection_x2 = min(
         first_x2,
         second_x2,
     )
+
     intersection_y2 = min(
         first_y2,
         second_y2,
@@ -176,11 +226,14 @@ def bbox_iou(
 
     intersection_width = max(
         0.0,
-        intersection_x2 - intersection_x1,
+        intersection_x2
+        - intersection_x1,
     )
+
     intersection_height = max(
         0.0,
-        intersection_y2 - intersection_y1,
+        intersection_y2
+        - intersection_y1,
     )
 
     intersection_area = (
@@ -207,7 +260,10 @@ def bbox_iou(
     if union_area <= 0:
         return 0.0
 
-    return intersection_area / union_area
+    return (
+        intersection_area
+        / union_area
+    )
 
 
 def match_score(
@@ -215,24 +271,31 @@ def match_score(
     vision_element: dict[str, Any],
 ) -> float:
     """
-    Calculate a deterministic DOM ↔ vision match score.
+    Calculate the combined DOM <-> vision match score.
+
+    Score:
+
+        text = 60%
+        type = 20%
+        bbox = 20%
     """
+
     text_score = text_similarity(
         dom_element.get("text"),
         vision_element.get("text"),
     )
 
     type_score = type_similarity(
-        dom_element.get("type", dom_element.get("tag")),
+        dom_element.get(
+            "type",
+            dom_element.get("tag"),
+        ),
         vision_element.get("type"),
     )
 
-    dom_bbox = extract_bbox(dom_element)
-    vision_bbox = extract_bbox(vision_element)
-
     bbox_score = bbox_iou(
-        dom_bbox,
-        vision_bbox,
+        extract_bbox(dom_element),
+        extract_bbox(vision_element),
     )
 
     score = (
@@ -242,7 +305,13 @@ def match_score(
     )
 
     return round(
-        min(1.0, max(0.0, score)),
+        min(
+            1.0,
+            max(
+                0.0,
+                score,
+            ),
+        ),
         4,
     )
 
@@ -252,11 +321,14 @@ def fuse_context(
     vision_context: VisionContext,
 ) -> UnifiedContext:
     """
-    Match sanitized DOM elements against VisionContext elements.
+    Match sanitized DOM elements against
+    vision-local elements.
 
-    Each DOM element can match at most one vision element.
-    Each vision element can match at most one DOM element.
+    Matching is one-to-one:
+    a vision element can only be assigned
+    to one DOM element.
     """
+
     fused_elements: list[FusedElement] = []
 
     used_vision_ids: set[str] = set()
@@ -264,14 +336,22 @@ def fuse_context(
     for dom_element in dom_elements:
         dom_id = dom_element.get("id")
 
-        if not isinstance(dom_id, str):
+        if not isinstance(
+            dom_id,
+            str,
+        ):
             continue
 
         best_vision = None
         best_score = 0.0
 
-        for vision_element in vision_context.elements:
-            if vision_element.id in used_vision_ids:
+        for vision_element in (
+            vision_context.elements
+        ):
+            if (
+                vision_element.id
+                in used_vision_ids
+            ):
                 continue
 
             score = match_score(
@@ -301,7 +381,9 @@ def fuse_context(
                     height=best_vision.bbox.height,
                 )
 
-            confidence = best_vision.confidence
+            confidence = (
+                best_vision.confidence
+            )
 
             fused_elements.append(
                 FusedElement(
@@ -309,7 +391,8 @@ def fuse_context(
                     visionId=best_vision.id,
                     type=(
                         best_vision.type
-                        if best_vision.type != "unknown"
+                        if best_vision.type
+                        != "unknown"
                         else normalize_type(
                             dom_element.get(
                                 "type",
@@ -322,8 +405,11 @@ def fuse_context(
                     ),
                     text=(
                         best_vision.text
-                        if best_vision.text is not None
-                        else dom_element.get("text")
+                        if best_vision.text
+                        is not None
+                        else dom_element.get(
+                            "text"
+                        )
                     ),
                     bbox=bbox,
                     confidence=confidence,
@@ -345,7 +431,9 @@ def fuse_context(
                             ),
                         )
                     ),
-                    text=dom_element.get("text"),
+                    text=dom_element.get(
+                        "text"
+                    ),
                     bbox=None,
                     confidence=0.0,
                     matchConfidence=None,
