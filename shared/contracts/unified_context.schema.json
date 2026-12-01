@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://privacy-browser-agent.local/contracts/unified_context.schema.json",
+  "title": "UnifiedContext",
+  "description": "Unified client-sanitized multimodal request and structured agent step response contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "session_id",
+    "step",
+    "goal",
+    "page",
+    "elements",
+    "vision"
+  ],
+  "properties": {
+    "session_id": { "type": "string", "minLength": 1 },
+    "step": { "type": "integer", "minimum": 1 },
+    "goal": { "type": "string", "minLength": 1 },
+    "allow_sensitive_actions": {
+      "type": "boolean",
+      "default": false,
+      "description": "Explicit opt-in flag when user authorizes interacting with a flagged sensitive input."
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "title", "scroll_x", "scroll_y", "scroll_height", "viewport_height"],
+      "properties": {
+        "url": { "type": "string" },
+        "title": { "type": "string" },
+        "scroll_x": { "type": "number" },
+        "scroll_y": { "type": "number" },
+        "scroll_height": { "type": "number", "minimum": 0 },
+        "viewport_height": { "type": "number", "exclusiveMinimum": 0 },
+        "text_summary": { "type": "string" }
+      }
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["step", "action", "status"],
+        "properties": {
+          "step": { "type": "integer", "minimum": 1 },
+          "action": { "type": "string" },
+          "target_id": { "type": ["string", "null"] },
+          "value": { "type": ["string", "null"] },
+          "status": { "type": "string" },
+          "reason": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "tag", "bbox", "visible", "sensitive"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "tag": { "type": "string" },
+          "type": { "type": ["string", "null"] },
+          "role": { "type": ["string", "null"] },
+          "label": { "type": "string" },
+          "text": { "type": "string" },
+          "placeholder": { "type": ["string", "null"] },
+          "value_preview": { "type": ["string", "null"] },
+          "bbox": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["x", "y", "width", "height"],
+            "properties": {
+              "x": { "type": "number" },
+              "y": { "type": "number" },
+              "width": { "type": "number", "minimum": 0 },
+              "height": { "type": "number", "minimum": 0 }
+            }
+          },
+          "visible": { "type": "boolean" },
+          "enabled": { "type": "boolean", "default": true },
+          "in_shadow_dom": { "type": "boolean", "default": false },
+          "in_iframe": { "type": "boolean", "default": false },
+          "sensitive": { "type": "boolean" },
+          "pii_reasons": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "vision": {
+      "$ref": "vision_context.schema.json"
+    },
+    "client_timings_ms": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dom_ms": { "type": "number", "minimum": 0 },
+        "capture_ms": { "type": "number", "minimum": 0 },
+        "redact_ms": { "type": "number", "minimum": 0 }
+      }
+    }
+  }
+}
