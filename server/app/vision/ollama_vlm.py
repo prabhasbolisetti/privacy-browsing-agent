@@ -1,502 +1,282 @@
+"""Ollama Vision-Language Model client for privacy-preserving browser reasoning."""
+
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
-from typing import Any
+from typing import Any, Optional
 
-import httpx
+import ollama
 
-from .schemas import VisionContext
+from app.fusion.schemas import UnifiedContext
+from app.vision.schemas import VLMAnalysis
+
+SYSTEM_PROMPT = """You are a Privacy-Preserving Hybrid Vision Browser Agent.
+You receive:
+1. A client-sanitized screenshot of the active webpage where sensitive DOM inputs, PII text, and faces/people have ALREADY been masked with solid black boxes or blurred overlays.
+2. A compact list of extracted DOM elements with temporary `id`s, roles, labels, bounding boxes (CSS pixels), and `sensitive` flags.
+
+STRICT PRIVACY RULES:
+- Black boxes, blurred patches, `[REDACTED_INPUT]`, and `[REDACTED_PII]` represent protected PII or secrets.
+- NEVER guess, reconstruct, infer, or mention the contents behind redacted regions.
+- NEVER recommend typing into, clicking, or selecting an element marked `sensitive: true` or labeled `[REDACTED_INPUT]` / `[REDACTED_PII]` unless the goal explicitly asks and `allow_sensitive_actions` is true. If the goal requires user credentials or PII that are redacted, stop with `recommended_action: "done"` and explain that user intervention is required.
+
+ACTION RULES:
+- Choose ONE atomic next action from: `click`, `type`, `scroll`, `select`, `press_key`, `done`.
+- For `click`, `type`, or `select`, `target_element_id` MUST be one of the exact integer `id` numbers from the visible DOM elements list below. Do NOT invent IDs or omit `target_element_id` when a matching interactive element is listed.
+- Also provide `target_description` and `target_bbox` (in CSS viewport pixels) matching the chosen element so fusion can verify or recover if layout shifted.
+- For `type`, provide the exact string in `action_value`.
+- For `select`, provide the option label or value in `action_value`.
+- For `scroll`, set `scroll_direction` to one of `down`, `up`, `top`, `bottom`.
+- For `press_key`, set `key_name` (e.g. `Enter`, `Tab`, `Escape`).
+- Set `is_goal_complete: true` and `recommended_action: "done"` with a concise `completion_summary` once the user's goal has been satisfied or cannot proceed safely.
+- Output ONLY valid JSON matching the requested schema.
+"""
 
 
-OLLAMA_URL = os.getenv(
-    "OLLAMA_URL",
-    "http://localhost:11434",
-)
+def _extract_json_object(raw_text: str) -> str:
+    """Extract a JSON object from raw model output, stripping markdown code fences if present."""
+    stripped = raw_text.strip()
+    fence_match = re.search(r"```(?:json)?\s*(\{.*\})\s*```", stripped, flags=re.DOTALL)
+    if fence_match:
+        return fence_match.group(1).strip()
+    start = stripped.find("{")
+    end = stripped.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return stripped[start : end + 1]
+    return stripped
 
-OLLAMA_VISION_MODEL = os.getenv(
-    "OLLAMA_VISION_MODEL",
-    "qwen2.5vl:3b",
-)
+
+def compute_dynamic_num_ctx(
+    system_prompt: str,
+    user_prompt: str,
+    has_image: bool = True,
+    min_ctx: int = 8192,
+    max_ctx: int = 24576,
+    buckets: tuple[int, ...] = (8192, 16384, 24576),
+) -> int:
+    """Compute a laptop-safe discrete num_ctx bucket based on estimated prompt & image tokens."""
+    total_chars = len(system_prompt) + len(user_prompt)
+    estimated_text_tokens = max(1, total_chars // 4)
+    image_tokens = 1400 if has_image else 0
+    completion_headroom = 600
+    needed_tokens = int((estimated_text_tokens + image_tokens) * 1.25) + completion_headroom
+
+    safe_min = max(2048, min_ctx)
+    safe_max = max(safe_min, max_ctx)
+
+    for bucket in buckets:
+        if bucket >= safe_min and needed_tokens <= bucket:
+            return min(bucket, safe_max)
+
+    return safe_max
 
 
-class OllamaVisionModel:
-    """
-    Connects Dev 1 to Qwen2.5-VL through Ollama.
+class OllamaVLMError(RuntimeError):
+    """Raised when Ollama inference fails or returns invalid structured output."""
 
-    Input:
-        - user task
-        - sanitized browser context
-        - redacted screenshot
 
-    Output:
-        VisionContext
-
-    This component does NOT generate AgentCommand.
-    """
+class OllamaVLMClient:
+    """Async client wrapping local Ollama multimodal chat with JSON schema enforcement."""
 
     def __init__(
         self,
-        base_url: str = OLLAMA_URL,
-        model: str = OLLAMA_VISION_MODEL,
+        model: Optional[str] = None,
+        host: Optional[str] = None,
+        temperature: float = 0.1,
+        timeout_seconds: Optional[float] = None,
+        num_ctx: Optional[int] = None,
+        max_ctx: Optional[int] = None,
     ) -> None:
-        self.base_url = base_url.rstrip("/")
-        self.model = model
-
-    async def analyze(
-        self,
-        user_prompt: str,
-        sanitized_context: dict[str, Any],
-        screenshot_data_url: str,
-    ) -> VisionContext:
-
-        image_base64 = extract_base64_image(
-            screenshot_data_url
+        self.model = model or os.getenv("OLLAMA_MODEL", "qwen3-vl:8b")
+        self.host = host or os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
+        self.temperature = float(os.getenv("OLLAMA_TEMPERATURE", str(temperature)))
+        self.timeout_seconds = float(
+            timeout_seconds
+            if timeout_seconds is not None
+            else os.getenv("OLLAMA_TIMEOUT_SECONDS", "90")
         )
+        # Explicit OLLAMA_NUM_CTX sets minimum floor; dynamic sizing scales up to OLLAMA_MAX_CTX
+        self.min_ctx = int(
+            num_ctx if num_ctx is not None else os.getenv("OLLAMA_NUM_CTX", "8192")
+        )
+        self.max_ctx = int(
+            max_ctx if max_ctx is not None else os.getenv("OLLAMA_MAX_CTX", "24576")
+        )
+        self.num_ctx = self.min_ctx
+        self._client = ollama.AsyncClient(host=self.host, timeout=self.timeout_seconds)
 
-        prompt = build_vision_prompt(
+    def resolve_num_ctx(self, user_prompt: str, has_image: bool = True) -> int:
+        """Resolve and cache the active dynamic num_ctx value for the current request."""
+        resolved = compute_dynamic_num_ctx(
+            system_prompt=SYSTEM_PROMPT,
             user_prompt=user_prompt,
-            sanitized_context=sanitized_context,
+            has_image=has_image,
+            min_ctx=self.min_ctx,
+            max_ctx=self.max_ctx,
         )
+        self.num_ctx = resolved
+        return resolved
+
+    def build_prompt(self, context: UnifiedContext) -> str:
+        """Build a compact, privacy-aware prompt combining goal, history, and visible DOM elements."""
+        compact_elements: list[dict[str, Any]] = []
+        formatted_lines: list[str] = []
+        for el in context.elements:
+            if not el.visible:
+                continue
+            if len(compact_elements) >= 60:
+                break
+            placeholder_clean = (el.placeholder or "").replace('"', "'")[:50]
+            text_clean = (el.text or "").replace('"', "'")[:80]
+            formatted_lines.append(
+                f'[id={el.id}] {el.tag} role={el.role or "none"} '
+                f'placeholder="{placeholder_clean}" text="{text_clean}"'
+            )
+            compact_elements.append(
+                {
+                    "id": el.id,
+                    "tag": el.tag,
+                    "type": el.type,
+                    "role": el.role,
+                    "label": (el.label or "")[:80],
+                    "text": text_clean,
+                    "placeholder": placeholder_clean or None,
+                    "bbox": {
+                        "x": round(el.bbox.x, 1),
+                        "y": round(el.bbox.y, 1),
+                        "width": round(el.bbox.width, 1),
+                        "height": round(el.bbox.height, 1),
+                    },
+                    "enabled": el.enabled,
+                    "sensitive": el.sensitive,
+                }
+            )
+
+        history_lines = [
+            {
+                "step": item.step,
+                "action": item.action,
+                "target_id": item.target_id,
+                "value": item.value,
+                "status": item.status,
+            }
+            for item in context.history[-5:]
+        ]
 
         payload = {
-            "model": self.model,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": (
-                        "You are the vision understanding component "
-                        "of a privacy-preserving browser agent. "
-                        "You receive a redacted screenshot and "
-                        "sanitized browser context. "
-                        "Never reconstruct, guess, or reveal "
-                        "redacted private information. "
-                        "Your job is only to understand the visible "
-                        "browser interface. "
-                        "Return exactly one JSON object."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": prompt,
-                    "images": [image_base64],
-                },
-            ],
-            "stream": False,
-            "format": "json",
+            "goal": context.goal,
+            "step": context.step,
+            "allow_sensitive_actions": context.allow_sensitive_actions,
+            "page": {
+                "url": context.page.url,
+                "title": context.page.title,
+                "scroll_y": round(context.page.scroll_y, 1),
+                "scroll_height": round(context.page.scroll_height, 1),
+                "viewport_width": context.vision.viewport_width,
+                "viewport_height": context.vision.viewport_height,
+                "text_summary": (context.page.text_summary or "")[:300],
+            },
+            "redaction_summary": context.vision.redaction_summary.model_dump(),
+            "recent_history": history_lines,
+            "visible_elements": compact_elements,
         }
-
-        try:
-            async with httpx.AsyncClient(
-                timeout=90
-            ) as client:
-
-                response = await client.post(
-                    f"{self.base_url}/api/chat",
-                    json=payload,
-                )
-
-                response.raise_for_status()
-
-        except httpx.HTTPError as exc:
-            print(
-                f"[vision] Ollama request failed: {exc}"
-            )
-
-            return fallback_vision_context()
-
-        except Exception as exc:
-            print(
-                f"[vision] Unexpected Ollama error: {exc}"
-            )
-
-            return fallback_vision_context()
-
-        try:
-            data = response.json()
-
-            content = (
-                data
-                .get("message", {})
-                .get("content", "")
-            )
-
-            parsed = parse_json_object(content)
-
-            normalized = normalize_vision_output(
-                parsed
-            )
-
-            return VisionContext.model_validate(
-                normalized
-            )
-
-        except Exception as exc:
-            print(
-                f"[vision] Invalid model output: {exc}"
-            )
-
-            return fallback_vision_context()
-
-
-def build_vision_prompt(
-    user_prompt: str,
-    sanitized_context: dict[str, Any],
-) -> str:
-
-    return f"""
-You are analyzing a browser screenshot for a privacy-preserving
-browser automation system.
-
-USER TASK:
-{user_prompt}
-
-SANITIZED BROWSER CONTEXT:
-{json.dumps(
-    sanitized_context,
-    ensure_ascii=False,
-    indent=2,
-)}
-
-Analyze the screenshot and determine:
-
-1. The high-level type of page.
-2. Important visible interactive elements.
-3. Visible non-sensitive text associated with those elements.
-4. Approximate bounding boxes for identifiable elements.
-5. Confidence from 0.0 to 1.0.
-
-PRIVACY RULES:
-
-- The screenshot has already been redacted.
-- Never reconstruct redacted information.
-- Never output passwords.
-- Never output OTP values.
-- Never output credit/debit card numbers.
-- Never output CVV/CVC values.
-- Never output authentication tokens.
-- Never output cookies or secrets.
-- Never infer private information from surrounding context.
-
-IDENTIFIER RULES:
-
-- Use vision-local IDs.
-- IDs must look like:
-  "vision_1"
-  "vision_2"
-  "vision_3"
-- Do NOT use DOM IDs.
-- Do NOT create IDs such as:
-  "el_1"
-  "el_2"
-
-ELEMENT TYPES:
-
-Use appropriate types such as:
-
-- button
-- link
-- input
-- checkbox
-- select
-- image
-- text
-- heading
-- navigation
-- unknown
-
-OUTPUT:
-
-Return exactly this JSON structure:
-
-{{
-  "pageType": "product",
-  "elements": [
-    {{
-      "id": "vision_1",
-      "type": "button",
-      "text": "Add to Cart",
-      "bbox": {{
-        "x": 700,
-        "y": 500,
-        "width": 150,
-        "height": 50
-      }},
-      "confidence": 0.95
-    }}
-  ]
-}}
-
-If no useful visual elements can be identified:
-
-{{
-  "pageType": "unknown",
-  "elements": []
-}}
-
-Return JSON only.
-""".strip()
-
-
-def extract_base64_image(
-    data_url: str,
-) -> str:
-
-    if not data_url:
-        raise ValueError(
-            "Screenshot is empty."
+        dom_summary_block = "\n".join(formatted_lines) if formatted_lines else "(none)"
+        return (
+            "Analyze the sanitized screenshot and the DOM elements below to choose the next safe action.\n"
+            "For click, type, or select, target_element_id MUST be one of the exact integer id numbers listed below.\n\n"
+            f"Candidate DOM Elements:\n{dom_summary_block}\n\n"
+            f"Structured Context JSON:\n{json.dumps(payload, ensure_ascii=False)}"
         )
 
-    if data_url.startswith("data:"):
+    async def analyze(self, context: UnifiedContext) -> VLMAnalysis:
+        """Send sanitized image + context to Ollama and return validated VLMAnalysis."""
+        prompt = self.build_prompt(context)
+        try:
+            image_bytes = base64.b64decode(context.vision.image_base64, validate=False)
+        except Exception as exc:  # pragma: no cover - defensive decode guard
+            raise OllamaVLMError(f"Invalid base64 image payload: {exc}") from exc
+
+        if not image_bytes:
+            raise OllamaVLMError("Empty image payload after base64 decode.")
+
+        dynamic_num_ctx = self.resolve_num_ctx(prompt, has_image=True)
 
         try:
-            header, encoded = data_url.split(
-                ",",
-                1,
+            response = await self._client.chat(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": prompt,
+                        "images": [image_bytes],
+                    },
+                ],
+                format=VLMAnalysis.model_json_schema(),
+                options={
+                    "temperature": self.temperature,
+                    "num_ctx": dynamic_num_ctx,
+                },
             )
-        except ValueError as exc:
-            raise ValueError(
-                "Invalid screenshot data URL."
+        except Exception as exc:
+            raise OllamaVLMError(
+                f"Ollama VLM request failed (model={self.model}, host={self.host}, num_ctx={dynamic_num_ctx}): {exc}"
             ) from exc
 
-        if ";base64" not in header:
-            raise ValueError(
-                "Screenshot must use base64 encoding."
+        raw_content = ""
+        if isinstance(response, dict):
+            raw_content = str(response.get("message", {}).get("content", ""))
+        else:
+            message = getattr(response, "message", None)
+            raw_content = str(getattr(message, "content", "") or "")
+
+        if not raw_content.strip():
+            raise OllamaVLMError("Ollama returned an empty response body.")
+
+        json_candidate = _extract_json_object(raw_content)
+        try:
+            return VLMAnalysis.model_validate_json(json_candidate)
+        except Exception as exc:
+            raise OllamaVLMError(
+                f"Ollama output failed VLMAnalysis schema validation: {exc}; raw={raw_content[:300]}"
+            ) from exc
+
+    async def health_check(self) -> dict[str, Any]:
+        """Verify Ollama daemon reachability and report installed models."""
+        try:
+            listing = await self._client.list()
+            models_raw = (
+                listing.get("models", [])
+                if isinstance(listing, dict)
+                else getattr(listing, "models", [])
             )
-
-        if not encoded:
-            raise ValueError(
-                "Screenshot contains no image data."
+            names: list[str] = []
+            for item in models_raw:
+                name = (
+                    item.get("model") or item.get("name")
+                    if isinstance(item, dict)
+                    else getattr(item, "model", None) or getattr(item, "name", None)
+                )
+                if name:
+                    names.append(str(name))
+            model_available = any(
+                m == self.model or m.startswith(f"{self.model}:") for m in names
             )
-
-        return encoded
-
-    return data_url
-
-
-def parse_json_object(
-    text: str,
-) -> dict[str, Any]:
-
-    if not text:
-        raise ValueError(
-            "Model returned empty content."
-        )
-
-    try:
-
-        parsed = json.loads(text)
-
-        if not isinstance(parsed, dict):
-            raise ValueError(
-                "Model output is not a JSON object."
-            )
-
-        return parsed
-
-    except json.JSONDecodeError:
-
-        match = re.search(
-            r"\{.*\}",
-            text,
-            re.DOTALL,
-        )
-
-        if not match:
-            raise ValueError(
-                "No JSON object found in model output."
-            )
-
-        parsed = json.loads(
-            match.group(0)
-        )
-
-        if not isinstance(parsed, dict):
-            raise ValueError(
-                "Extracted output is not a JSON object."
-            )
-
-        return parsed
-
-
-def normalize_vision_output(
-    data: dict[str, Any],
-) -> dict[str, Any]:
-
-    page_type = data.get(
-        "pageType",
-        data.get(
-            "page_type",
-            "unknown",
-        ),
-    )
-
-    raw_elements = data.get(
-        "elements",
-        [],
-    )
-
-    if not isinstance(
-        raw_elements,
-        list,
-    ):
-        raw_elements = []
-
-    elements: list[dict[str, Any]] = []
-
-    for index, raw in enumerate(
-        raw_elements,
-        start=1,
-    ):
-
-        if not isinstance(
-            raw,
-            dict,
-        ):
-            continue
-
-        element_id = raw.get(
-            "id",
-            f"vision_{index}",
-        )
-
-        element_type = raw.get(
-            "type",
-            "unknown",
-        )
-
-        text = raw.get(
-            "text"
-        )
-
-        bbox = raw.get(
-            "bbox"
-        )
-
-        confidence = raw.get(
-            "confidence",
-            0.5,
-        )
-
-        if not isinstance(
-            element_id,
-            str,
-        ):
-            element_id = (
-                f"vision_{index}"
-            )
-
-        if not element_id.startswith(
-            "vision_"
-        ):
-            element_id = (
-                f"vision_{index}"
-            )
-
-        if not isinstance(
-            element_type,
-            str,
-        ):
-            element_type = "unknown"
-
-        if text is not None and not isinstance(
-            text,
-            str,
-        ):
-            text = None
-
-        if not isinstance(
-            confidence,
-            (int, float),
-        ):
-            confidence = 0.5
-
-        confidence = max(
-            0.0,
-            min(
-                1.0,
-                float(confidence),
-            ),
-        )
-
-        normalized_bbox = normalize_bbox(
-            bbox
-        )
-
-        elements.append(
-            {
-                "id": element_id,
-                "type": element_type,
-                "text": text,
-                "bbox": normalized_bbox,
-                "confidence": confidence,
+            return {
+                "reachable": True,
+                "host": self.host,
+                "configured_model": self.model,
+                "model_available": model_available,
+                "installed_models": names,
             }
-        )
-
-    return {
-        "pageType": (
-            page_type
-            if isinstance(
-                page_type,
-                str,
-            )
-            else "unknown"
-        ),
-        "elements": elements,
-    }
-
-
-def normalize_bbox(
-    bbox: Any,
-) -> dict[str, float] | None:
-
-    if not isinstance(
-        bbox,
-        dict,
-    ):
-        return None
-
-    required = (
-        "x",
-        "y",
-        "width",
-        "height",
-    )
-
-    if not all(
-        key in bbox
-        for key in required
-    ):
-        return None
-
-    try:
-
-        return {
-            "x": float(
-                bbox["x"]
-            ),
-            "y": float(
-                bbox["y"]
-            ),
-            "width": float(
-                bbox["width"]
-            ),
-            "height": float(
-                bbox["height"]
-            ),
-        }
-
-    except (
-        TypeError,
-        ValueError,
-    ):
-        return None
-
-
-def fallback_vision_context() -> VisionContext:
-
-    return VisionContext(
-        pageType="unknown",
-        elements=[],
-    )
+        except Exception as exc:
+            return {
+                "reachable": False,
+                "host": self.host,
+                "configured_model": self.model,
+                "model_available": False,
+                "error": str(exc),
+            }

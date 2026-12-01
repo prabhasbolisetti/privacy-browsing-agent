@@ -1,73 +1,97 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://privacy-browser-agent.local/contracts/vision_context.schema.json",
   "title": "VisionContext",
+  "description": "Sanitized visual context and redaction telemetry produced client-side before leaving the browser.",
   "type": "object",
+  "additionalProperties": false,
   "required": [
-    "pageType",
-    "elements"
+    "image_base64",
+    "mime_type",
+    "viewport_width",
+    "viewport_height",
+    "device_pixel_ratio",
+    "redacted_regions",
+    "redaction_summary"
   ],
   "properties": {
-    "pageType": {
-      "type": "string"
+    "image_base64": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Base64-encoded sanitized WebP/PNG screenshot (data URL prefix stripped or standard base64)."
     },
-    "elements": {
+    "mime_type": {
+      "type": "string",
+      "enum": ["image/webp", "image/png", "image/jpeg"]
+    },
+    "viewport_width": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "viewport_height": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "image_width": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "image_height": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "device_pixel_ratio": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "redacted_regions": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": [
-          "id",
-          "type",
-          "confidence"
-        ],
+        "additionalProperties": false,
+        "required": ["source", "reason", "box"],
         "properties": {
-          "id": {
-            "type": "string"
+          "source": {
+            "type": "string",
+            "enum": ["dom", "vision", "hybrid"]
           },
-          "type": {
-            "type": "string"
+          "reason": {
+            "type": "string",
+            "description": "Semantic reason for redaction, e.g. password, email, credit_card, ssn, person, pii_text."
           },
-          "text": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "bbox": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "required": [
-              "x",
-              "y",
-              "width",
-              "height"
-            ],
-            "properties": {
-              "x": {
-                "type": "number"
-              },
-              "y": {
-                "type": "number"
-              },
-              "width": {
-                "type": "number"
-              },
-              "height": {
-                "type": "number"
-              }
-            },
-            "additionalProperties": false
-          },
-          "confidence": {
-            "type": "number",
+          "score": {
+            "type": ["number", "null"],
             "minimum": 0,
             "maximum": 1
+          },
+          "element_id": {
+            "type": ["string", "null"]
+          },
+          "box": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["x", "y", "width", "height"],
+            "properties": {
+              "x": { "type": "number" },
+              "y": { "type": "number" },
+              "width": { "type": "number", "minimum": 0 },
+              "height": { "type": "number", "minimum": 0 }
+            }
           }
-        },
-        "additionalProperties": false
+        }
+      }
+    },
+    "redaction_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dom_redactions", "vision_redactions", "total_redactions", "backend"],
+      "properties": {
+        "dom_redactions": { "type": "integer", "minimum": 0 },
+        "vision_redactions": { "type": "integer", "minimum": 0 },
+        "total_redactions": { "type": "integer", "minimum": 0 },
+        "backend": { "type": "string", "enum": ["webgpu", "wasm", "dom-only"] },
+        "model_id": { "type": ["string", "null"] }
       }
     }
-  },
-  "additionalProperties": false
+  }
 }

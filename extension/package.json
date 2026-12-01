@@ -1,0 +1,16 @@
+{
+  "name": "privacy-browser-agent-extension",
+  "version": "1.0.0",
+  "description": "Manifest V3 client for the Privacy-Preserving Hybrid Vision Browser Agent",
+  "main": "background/service-worker.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

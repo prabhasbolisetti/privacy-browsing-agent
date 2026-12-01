@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Hybrid Vision Agent — Realistic Test Portal</title>
+    <style>
+      :root {
+        --bg: #f8fafc;
+        --card: #ffffff;
+        --border: #cbd5e1;
+        --text: #0f172a;
+        --muted: #475569;
+        --primary: #0f766e;
+        --primary-hover: #115e59;
+        --danger: #b91c1c;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      nav {
+        background: #0f172a;
+        color: #f8fafc;
+        padding: 12px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      nav .brand {
+        font-weight: 700;
+        font-size: 16px;
+      }
+      nav .nav-links {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+      }
+      nav a {
+        color: #cbd5e1;
+        text-decoration: none;
+        font-size: 14px;
+      }
+      nav a:hover {
+        color: #ffffff;
+      }
+      .search-bar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .search-bar input,
+      .search-bar select {
+        padding: 7px 10px;
+        border-radius: 6px;
+        border: 1px solid #475569;
+        background: #1e293b;
+        color: #fff;
+        font-size: 13px;
+      }
+      main {
+        max-width: 1180px;
+        margin: 22px auto;
+        padding: 0 18px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+        gap: 18px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 16px 18px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      }
+      .card.wide {
+        grid-column: 1 / -1;
+      }
+      h2 {
+        margin: 0 0 10px;
+        font-size: 16px;
+        border-bottom: 1px solid #e2e8f0;
+        padding-bottom: 6px;
+      }
+      .form-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .field label {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+        margin-bottom: 3px;
+      }
+      .field input {
+        width: 100%;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 13px;
+      }
+      .btn {
+        background: var(--primary);
+        color: #fff;
+        border: none;
+        border-radius: 6px;
+        padding: 8px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .btn:hover {
+        background: var(--primary-hover);
+      }
+      .btn.secondary {
+        background: #334155;
+      }
+      .btn-row {
+        display: flex;
+        gap: 10px;
+        margin-top: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .portraits {
+        display: flex;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      .person-card {
+        width: 155px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px;
+        text-align: center;
+      }
+      .person-card img {
+        width: 100%;
+        height: 135px;
+        object-fit: cover;
+        border-radius: 6px;
+        background: #e2e8f0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th,
+      td {
+        padding: 8px 10px;
+        border-bottom: 1px solid #e2e8f0;
+        text-align: left;
+      }
+      th {
+        background: #f1f5f9;
+        font-weight: 600;
+      }
+      .status-banner {
+        margin-top: 10px;
+        padding: 8px 12px;
+        border-radius: 6px;
+        background: #ecfdf5;
+        border: 1px solid #a7f3d0;
+        color: #065f46;
+        font-size: 13px;
+      }
+      .compact-mode td,
+      .compact-mode th {
+        padding: 4px 8px;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <div class="brand">Acme Analytics &amp; Account Portal</div>
+      <div class="nav-links">
+        <a href="#reports-section">Reports</a>
+        <a href="#billing-section">Billing</a>
+        <a href="#team-section">Team</a>
+      </div>
+      <div class="search-bar">
+        <input id="report-search" type="search" aria-label="Search reports" placeholder="Search reports..." />
+        <select id="region-filter" aria-label="Region filter">
+          <option value="all">All Regions</option>
+          <option value="na">North America</option>
+          <option value="eu">Europe</option>
+          <option value="apac">APAC</option>
+        </select>
+        <button id="apply-filter-btn" class="btn" type="button">Apply Filter</button>
+        <button id="reset-filter-btn" class="btn secondary" type="button">Reset</button>
+      </div>
+    </nav>
+
+    <main>
+      <!-- Section 1: Sensitive Inputs (MUST be masked without hiding nearby public buttons) -->
+      <section id="billing-section" class="card">
+        <h2>Account &amp; Payment Credentials (Sensitive PII)</h2>
+        <form onsubmit="event.preventDefault(); document.getElementById('action-status').textContent = 'Sensitive form blocked/demo-submitted.';">
+          <div class="form-grid">
+            <div class="field">
+              <label for="acct-email">Account Email</label>
+              <input id="acct-email" name="email" type="email" autocomplete="email" value="alex.mercer@fintech-corp.io" />
+            </div>
+            <div class="field">
+              <label for="acct-password">Account Password</label>
+              <input id="acct-password" name="password" type="password" autocomplete="current-password" value="SuperSecret!99" />
+            </div>
+            <div class="field">
+              <label for="cc-number">Credit Card Number</label>
+              <input id="cc-number" name="cardnumber" type="text" autocomplete="cc-number" value="4532 8810 2290 4412" />
+            </div>
+            <div class="field">
+              <label for="cc-csc">Security Code (CVV)</label>
+              <input id="cc-csc" name="cvv" type="text" autocomplete="cc-csc" value="742" />
+            </div>
+            <div class="field">
+              <label for="ssn-input">Tax ID / SSN</label>
+              <input id="ssn-input" name="ssn" type="text" value="123-45-6789" />
+            </div>
+            <div class="field">
+              <label for="phone-input">Mobile Phone</label>
+              <input id="phone-input" name="phone" type="tel" autocomplete="tel" value="(415) 890-3321" />
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="save-billing-btn" class="btn" type="submit">Update Billing</button>
+            <button id="open-help-btn" class="btn secondary" type="button">Help &amp; Docs</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Section 2: Inline PII Text + Shadow DOM Controls -->
+      <section class="card">
+        <h2>Customer Profile &amp; Inline PII Text</h2>
+        <p><strong>Account Owner:</strong> <span data-pii="name">Maria Vega</span></p>
+        <p><strong>Contact Email:</strong> maria.vega@example.org</p>
+        <p><strong>Government SSN:</strong> 987-65-4321</p>
+        <p><strong>Direct Line:</strong> +1 650-555-0194</p>
+        <p><strong>Public Plan Tier:</strong> Enterprise Quarterly</p>
+
+        <div class="btn-row">
+          <button id="refresh-metrics-btn" class="btn" type="button">Refresh Metrics</button>
+          <button id="export-csv-btn" class="btn secondary" type="button">Export Public CSV</button>
+        </div>
+
+        <hr style="margin: 14px 0; border: 0; border-top: 1px solid #e2e8f0" />
+        <privacy-shadow-card id="shadow-widget"></privacy-shadow-card>
+      </section>
+
+      <!-- Section 3: Portraits / People Photos (for WebGPU/WASM Object Detection Redaction) -->
+      <section id="team-section" class="card wide">
+        <h2>Executive Team Portraits (Visual Person Redaction Test)</h2>
+        <p style="margin-top: 0; color: var(--muted); font-size: 13px">
+          Local Transformers.js vision detection blurs people/portraits on canvas before upload, while keeping adjacent non-sensitive action buttons clear.
+        </p>
+        <div class="portraits">
+          <div class="person-card">
+            <img
+              src="https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Pierre-Person.jpg/320px-Pierre-Person.jpg"
+              alt="Team Lead Portrait"
+              onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22160%22 height=%22140%22><rect width=%22100%25%22 height=%22100%25%22 fill=%22%23cbd5e1%22/><circle cx=%2280%22 cy=%2248%22 r=%2224%22 fill=%22%23475569%22/><path d=%22M36 130 C36 92 124 92 124 130 Z%22 fill=%22%23475569%22/></svg>';"
+            />
+            <div style="font-size: 12px; margin-top: 6px; font-weight: 600">VP Engineering</div>
+            <button class="btn secondary" type="button" style="margin-top: 6px; width: 100%" onclick="document.getElementById('action-status').textContent='Opened public bio for VP Engineering.';">
+              View Public Bio
+            </button>
+          </div>
+          <div class="person-card">
+            <img
+              src="https://upload.wikimedia.org/wikipedia/commons/thumb/4/48/Outdoors-man-portrait_%28cropped%29.jpg/320px-Outdoors-man-portrait_%28cropped%29.jpg"
+              alt="Security Officer Portrait"
+              onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22160%22 height=%22140%22><rect width=%22100%25%22 height=%22100%25%22 fill=%22%23cbd5e1%22/><circle cx=%2280%22 cy=%2248%22 r=%2224%22 fill=%22%23475569%22/><path d=%22M36 130 C36 92 124 92 124 130 Z%22 fill=%22%23475569%22/></svg>';"
+            />
+            <div style="font-size: 12px; margin-top: 6px; font-weight: 600">CISO</div>
+            <button class="btn secondary" type="button" style="margin-top: 6px; width: 100%" onclick="document.getElementById('action-status').textContent='Opened public bio for CISO.';">
+              View Public Bio
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 4: Dynamic Public Data Table (for multi-step agent tasks) -->
+      <section id="reports-section" class="card wide">
+        <h2>Quarterly Operational Reports (Non-Sensitive Target Area)</h2>
+        <table id="reports-table">
+          <thead>
+            <tr>
+              <th>Report Name</th>
+              <th>Region</th>
+              <th>Quarter</th>
+              <th>Revenue ($M)</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="reports-tbody"></tbody>
+        </table>
+        <div id="action-status" class="status-banner">Status: Ready for agent interaction.</div>
+      </section>
+    </main>
+
+    <script>
+      const REPORTS = [
+        { id: "rep-1", name: "Q1 Cloud Revenue", region: "na", regionLabel: "North America", quarter: "Q1", revenue: "$42.5M", status: "Published" },
+        { id: "rep-2", name: "Q2 Enterprise Growth", region: "eu", regionLabel: "Europe", quarter: "Q2", revenue: "$31.2M", status: "Published" },
+        { id: "rep-3", name: "Q3 Security Audit", region: "na", regionLabel: "North America", quarter: "Q3", revenue: "$18.4M", status: "Verified" },
+        { id: "rep-4", name: "Q4 APAC Expansion", region: "apac", regionLabel: "APAC", quarter: "Q4", revenue: "$27.9M", status: "Draft" }
+      ];
+
+      function renderTable() {
+        const query = document.getElementById("report-search").value.trim().toLowerCase();
+        const region = document.getElementById("region-filter").value;
+        const tbody = document.getElementById("reports-tbody");
+        const filtered = REPORTS.filter((r) => {
+          const matchesQuery = !query || r.name.toLowerCase().includes(query) || r.quarter.toLowerCase().includes(query);
+          const matchesRegion = region === "all" || r.region === region;
+          return matchesQuery && matchesRegion;
+        });
+
+        tbody.innerHTML = filtered
+          .map(
+            (r) => `
+          <tr>
+            <td>${r.name}</td>
+            <td>${r.regionLabel}</td>
+            <td>${r.quarter}</td>
+            <td>${r.revenue}</td>
+            <td>${r.status}</td>
+            <td><button class="btn" type="button" onclick="document.getElementById('action-status').textContent='Opened report: ${r.name}';">Open Report</button></td>
+          </tr>`
+          )
+          .join("");
+      }
+
+      document.getElementById("apply-filter-btn").addEventListener("click", () => {
+        renderTable();
+        document.getElementById("action-status").textContent = "Filter applied.";
+      });
+      document.getElementById("reset-filter-btn").addEventListener("click", () => {
+        document.getElementById("report-search").value = "";
+        document.getElementById("region-filter").value = "all";
+        renderTable();
+        document.getElementById("action-status").textContent = "Filters reset.";
+      });
+      document.getElementById("open-help-btn").addEventListener("click", () => {
+        document.getElementById("action-status").textContent = "Help & Docs panel opened.";
+      });
+      document.getElementById("refresh-metrics-btn").addEventListener("click", () => {
+        document.getElementById("action-status").textContent = "Public metrics refreshed at " + new Date().toLocaleTimeString();
+      });
+      document.getElementById("export-csv-btn").addEventListener("click", () => {
+        document.getElementById("action-status").textContent = "Exported public report summary CSV.";
+      });
+
+      // Shadow DOM custom element with both sensitive and public controls
+      class PrivacyShadowCard extends HTMLElement {
+        constructor() {
+          super();
+          const shadow = this.attachShadow({ mode: "open" });
+          shadow.innerHTML = `
+            <style>
+              .box { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+              input { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; }
+              button { background: #0f766e; color: #fff; border: 0; border-radius: 6px; padding: 7px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+            </style>
+            <div class="box">
+              <label for="shadow-token" style="font-size:12px;font-weight:600;color:#475569">API Secret Token:</label>
+              <input id="shadow-token" name="api_token" type="password" value="sk-shadow-secret-9988" />
+              <button id="toggle-compact-btn" type="button">Toggle Compact View</button>
+            </div>
+          `;
+          shadow.getElementById("toggle-compact-btn").addEventListener("click", () => {
+            document.getElementById("reports-table").classList.toggle("compact-mode");
+            document.getElementById("action-status").textContent = "Toggled compact table mode (from Shadow DOM).";
+          });
+        }
+      }
+      customElements.define("privacy-shadow-card", PrivacyShadowCard);
+
+      renderTable();
+    </script>
+  </body>
+</html>
