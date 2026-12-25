@@ -118,6 +118,50 @@ def _action_compatibility_score(action: str, element: DOMElement) -> tuple[float
 class FusionMatcher:
     """Fuses VLM intent (ID, description, bbox) with live DOM metadata."""
 
+    def ground(
+        self,
+        raw_cmd: str,
+        analysis: VLMAnalysis,
+        context: object,
+    ) -> FusionResult:
+        """Bridge planner VLM grounding calls onto `match(...)`."""
+        elements = getattr(context, "elements", None)
+        if elements is None and isinstance(context, dict):
+            elements = context.get("elements") or context.get("dom_elements") or []
+        element_list = list(elements or [])
+
+        viewport = getattr(context, "viewport", None)
+        if viewport is None and isinstance(context, dict):
+            viewport = context.get("viewport")
+
+        if isinstance(viewport, dict):
+            vw = float(viewport.get("width") or viewport.get("viewport_width") or 1280.0)
+            vh = float(viewport.get("height") or viewport.get("viewport_height") or 800.0)
+        else:
+            vw = float(
+                getattr(viewport, "width", None)
+                or getattr(context, "viewport_width", None)
+                or 1280.0
+            )
+            vh = float(
+                getattr(viewport, "height", None)
+                or getattr(context, "viewport_height", None)
+                or 800.0
+            )
+
+        effective_analysis = analysis
+        if raw_cmd and not analysis.target_description and hasattr(analysis, "model_copy"):
+            effective_analysis = analysis.model_copy(
+                update={"target_description": raw_cmd}
+            )
+
+        return self.match(
+            analysis=effective_analysis,
+            elements=element_list,
+            viewport_width=vw,
+            viewport_height=vh,
+        )
+
     def match(
         self,
         analysis: VLMAnalysis,

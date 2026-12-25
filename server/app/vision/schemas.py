@@ -46,7 +46,7 @@ class RedactionSummary(BaseModel):
     dom_redactions: int = Field(ge=0)
     vision_redactions: int = Field(ge=0)
     total_redactions: int = Field(ge=0)
-    backend: Literal["webgpu", "wasm", "dom-only"]
+    backend: Literal["webgpu", "wasm"]
     model_id: Optional[str] = None
 
 

@@ -5,7 +5,8 @@
   "main": "background/service-worker.js",
   "scripts": {
     "build": "node build.mjs",
-    "watch": "node build.mjs --watch"
+    "watch": "node build.mjs --watch",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2"

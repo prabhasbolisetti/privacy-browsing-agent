@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import re
-
 from app.fusion.matcher import compute_iou
 from app.fusion.schemas import DOMElement, UnifiedContext
 from app.planner.schemas import PolicyDecision, UICommand
 from app.vision.schemas import BoundingBox
-
-_REDACTED_MARKER_RE = re.compile(r"\[redacted(?:_[a-z0-9]+)?\]", re.IGNORECASE)
-_SSN_LIKE_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
-_CC_LIKE_RE = re.compile(r"\b(?:\d[ -]*?){13,19}\b")
+from app.privacy import protected, scrub
 
 _ALLOWED_KEYS = {
     "Enter",
@@ -32,18 +27,7 @@ _ALLOWED_KEYS = {
 
 
 def _point_in_box(px: float, py: float, box: BoundingBox) -> bool:
-    return (
-        box.x <= px <= box.x + box.width
-        and box.y <= py <= box.y + box.height
-    )
-
-
-def _scrub_pii_patterns(text: str | None) -> tuple[str | None, bool]:
-    if not text:
-        return text, False
-    scrubbed = _SSN_LIKE_RE.sub("[REDACTED_PII]", text)
-    scrubbed = _CC_LIKE_RE.sub("[REDACTED_PII]", scrubbed)
-    return scrubbed, scrubbed != text
+    return box.x <= px <= box.x + box.width and box.y <= py <= box.y + box.height
 
 
 class PrivacyActionPolicy:
@@ -58,9 +42,9 @@ class PrivacyActionPolicy:
         warnings: list[str] = []
         sanitized = False
 
-        cleaned_reasoning, changed_r = _scrub_pii_patterns(command.reasoning)
-        cleaned_summary, changed_s = _scrub_pii_patterns(command.summary)
-        if changed_r or changed_s:
+        cleaned_reasoning = scrub(command.reasoning)
+        cleaned_summary = scrub(command.summary) if command.summary else None
+        if cleaned_reasoning != command.reasoning or cleaned_summary != command.summary:
             sanitized = True
             warnings.append("Scrubbed potential sensitive pattern from model output.")
             command = command.model_copy(
@@ -68,6 +52,17 @@ class PrivacyActionPolicy:
                     "reasoning": cleaned_reasoning or "",
                     "summary": cleaned_summary,
                 }
+            )
+
+        if protected(command.value):
+            return (
+                command.model_copy(update={"value": None}),
+                PolicyDecision(
+                    allowed=False,
+                    sanitized=True,
+                    warnings=warnings,
+                    blocked_reason=f"Blocked private value or placeholder for target '{command.target_id}'.",
+                ),
             )
 
         if command.action == "done":
@@ -89,9 +84,7 @@ class PrivacyActionPolicy:
             amount = command.scroll_amount or 500
             amount = max(50, min(3000, amount))
             return (
-                command.model_copy(
-                    update={"scroll_direction": direction, "scroll_amount": amount}
-                ),
+                command.model_copy(update={"scroll_direction": direction, "scroll_amount": amount}),
                 PolicyDecision(
                     allowed=True,
                     blocked_reason=None,
@@ -100,14 +93,14 @@ class PrivacyActionPolicy:
                 ),
             )
 
-        if command.action == "press_key":
-            key = (command.key or "Enter").strip() or "Enter"
-            if key not in _ALLOWED_KEYS and len(key) != 1:
+        if command.action == "press_key" and not command.target_id:
+            key = command.key or "Enter"
+            if key not in {"Escape", "PageUp", "PageDown", "Tab"}:
                 return (
                     command,
                     PolicyDecision(
                         allowed=False,
-                        blocked_reason=f"Key '{key}' is not in the allowed key policy.",
+                        blocked_reason="This key requires a grounded, safe target.",
                         sanitized=sanitized,
                         warnings=warnings,
                     ),
@@ -157,10 +150,14 @@ class PrivacyActionPolicy:
             )
 
         # Strict PII / redaction protection
-        is_redacted_marker = bool(
-            _REDACTED_MARKER_RE.search(target_element.label or "")
-            or _REDACTED_MARKER_RE.search(target_element.text or "")
-            or _REDACTED_MARKER_RE.search(target_element.placeholder or "")
+        is_redacted_marker = any(
+            protected(value)
+            for value in (
+                target_element.label,
+                target_element.text,
+                target_element.placeholder,
+                target_element.value_preview,
+            )
         )
         cx, cy = target_element.bbox.center
         overlaps_redacted_region = any(
@@ -168,7 +165,9 @@ class PrivacyActionPolicy:
             for reg in context.vision.redacted_regions
         )
 
-        if (target_element.sensitive or is_redacted_marker or overlaps_redacted_region) and not context.allow_sensitive_actions:
+        if (
+            target_element.sensitive or is_redacted_marker or overlaps_redacted_region
+        ) and not context.allow_sensitive_actions:
             reasons = target_element.pii_reasons or ["redacted_region"]
             return (
                 command,
@@ -183,6 +182,9 @@ class PrivacyActionPolicy:
                 ),
             )
 
+        if command.action == "press_key" and command.key not in _ALLOWED_KEYS:
+            return command, PolicyDecision(allowed=False, blocked_reason="Key is not allowed.")
+
         if command.action == "type":
             val = command.value or ""
             if not val.strip():
@@ -191,16 +193,6 @@ class PrivacyActionPolicy:
                     PolicyDecision(
                         allowed=False,
                         blocked_reason="Action 'type' requires a non-empty value.",
-                        sanitized=sanitized,
-                        warnings=warnings,
-                    ),
-                )
-            if _REDACTED_MARKER_RE.search(val):
-                return (
-                    command,
-                    PolicyDecision(
-                        allowed=False,
-                        blocked_reason="Blocked attempt to type a redaction placeholder token.",
                         sanitized=sanitized,
                         warnings=warnings,
                     ),
@@ -218,12 +210,23 @@ class PrivacyActionPolicy:
                     ),
                 )
 
-        if command.action == "select" and not (command.value or "").strip():
+        if command.action == "select" and (
+            target_element.tag != "select"
+            or not (command.value or "").strip()
+            or (
+                target_element.options
+                and sum(
+                    option.casefold() == command.value.strip().casefold()
+                    for option in target_element.options
+                )
+                != 1
+            )
+        ):
             return (
                 command,
                 PolicyDecision(
                     allowed=False,
-                    blocked_reason="Action 'select' requires a non-empty option value or label.",
+                    blocked_reason="Action 'select' requires a unique option on a native select.",
                     sanitized=sanitized,
                     warnings=warnings,
                 ),

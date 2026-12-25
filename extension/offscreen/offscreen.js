@@ -14,7 +14,7 @@ if (env.backends?.onnx?.wasm) {
 
 let detectorInstance = null;
 let detectorLoadingPromise = null;
-let activeBackend = "dom-only";
+let activeBackend = null;
 let activeModelId = DEFAULT_MODEL_ID;
 let lastLoadError = null;
 
@@ -95,6 +95,7 @@ async function ensureDetector(modelId = DEFAULT_MODEL_ID) {
           progress: 0
         });
         const instance = await tryLoadPipeline(modelId, candidate.device, candidate.dtype);
+        if (typeof instance !== "function") throw new Error("Invalid person detector.");
         detectorInstance = instance;
         activeBackend = candidate.device;
         notifyProgress({
@@ -114,15 +115,8 @@ async function ensureDetector(modelId = DEFAULT_MODEL_ID) {
       }
     }
 
-    activeBackend = "dom-only";
-    notifyProgress({
-      modelId,
-      device: "dom-only",
-      status: "fallback",
-      progress: 100,
-      error: lastLoadError
-    });
-    return { detector: null, backend: "dom-only", modelId: activeModelId, error: lastLoadError };
+    notifyProgress({ modelId, status: "failed", progress: 0, error: lastLoadError });
+    throw new Error("Person detector failed to load. Screenshot blocked. " + lastLoadError);
   })();
 
   try {
@@ -139,51 +133,10 @@ async function decodeImageFromDataUrl(dataUrl) {
   return bitmap;
 }
 
-function blurRegionOnCanvas(ctx, sourceCanvas, rx, ry, rw, rh) {
-  if (rw < 2 || rh < 2) return;
-  const cropCanvas = document.createElement("canvas");
-  const cWidth = Math.max(1, Math.round(rw));
-  const cHeight = Math.max(1, Math.round(rh));
-  cropCanvas.width = cWidth;
-  cropCanvas.height = cHeight;
-  const cropCtx = cropCanvas.getContext("2d");
-
-  try {
-    if (cropCtx && "filter" in cropCtx) {
-      cropCtx.filter = "blur(14px)";
-      cropCtx.drawImage(sourceCanvas, rx, ry, rw, rh, 0, 0, cWidth, cHeight);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(rx, ry, rw, rh);
-      ctx.clip();
-      ctx.drawImage(cropCanvas, rx, ry, rw, rh);
-      ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
-      ctx.fillRect(rx, ry, rw, rh);
-      ctx.restore();
-    } else {
-      // Pixelation fallback
-      const pxSize = Math.max(4, Math.floor(Math.min(rw, rh) / 6));
-      const smallW = Math.max(1, Math.floor(rw / pxSize));
-      const smallH = Math.max(1, Math.floor(rh / pxSize));
-      cropCanvas.width = smallW;
-      cropCanvas.height = smallH;
-      cropCtx.imageSmoothingEnabled = false;
-      cropCtx.drawImage(sourceCanvas, rx, ry, rw, rh, 0, 0, smallW, smallH);
-      ctx.save();
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(cropCanvas, 0, 0, smallW, smallH, rx, ry, rw, rh);
-      ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
-      ctx.fillRect(rx, ry, rw, rh);
-      ctx.restore();
-    }
-  } finally {
-    cropCanvas.width = 0;
-    cropCanvas.height = 0;
+function maskRegionOnCanvas(ctx, rx, ry, rw, rh) {
+  if (![rx, ry, rw, rh].every(Number.isFinite) || rw <= 0 || rh <= 0) {
+    throw new Error("Invalid redaction box. Screenshot blocked.");
   }
-}
-
-function maskDomRegionOnCanvas(ctx, rx, ry, rw, rh) {
-  if (rw < 2 || rh < 2) return;
   const pad = 1;
   const x = Math.max(0, rx - pad);
   const y = Math.max(0, ry - pad);
@@ -211,20 +164,31 @@ async function redactScreenshot(payload) {
     dataUrl,
     viewportWidth,
     viewportHeight,
+    devicePixelRatio,
     piiRegions = [],
     runVisionDetection = true,
     modelId = DEFAULT_MODEL_ID
   } = payload;
 
-  const canvas = document.getElementById("redaction-canvas");
+  if (!runVisionDetection) throw new Error("Person detection is required. Screenshot blocked.");
+  const { detector, backend } = await ensureDetector(modelId);
+  // A preview and a planning request must never share an unmasked canvas.
+  const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: false });
   let bitmap = null;
 
   try {
     bitmap = await decodeImageFromDataUrl(dataUrl);
 
-    const safeVw = Math.max(1, Number(viewportWidth) || bitmap.width);
-    const safeVh = Math.max(1, Number(viewportHeight) || bitmap.height);
+    // Masks use page coordinates. If the capture has another size, they would land beside
+    // the private text, so refuse it instead of stretching it to fit.
+    const matches = (pixels, cssPixels) =>
+      Math.abs(pixels - cssPixels * devicePixelRatio) <= Math.max(2, devicePixelRatio);
+    if (!matches(bitmap.width, viewportWidth) || !matches(bitmap.height, viewportHeight)) {
+      throw new Error("Screenshot size does not match the page. Screenshot blocked.");
+    }
+    const safeVw = viewportWidth;
+    const safeVh = viewportHeight;
     const targetWidth = Math.min(MAX_CANVAS_WIDTH, Math.round(safeVw));
     const scale = targetWidth / safeVw;
     const targetHeight = Math.max(1, Math.round(safeVh * scale));
@@ -238,67 +202,47 @@ async function redactScreenshot(payload) {
     const scaleX = targetWidth / safeVw;
     const scaleY = targetHeight / safeVh;
 
-    // 1. Run local Transformers.js vision detection BEFORE masking so detections see natural scene,
-    //    or mask DOM PII first? Masking DOM PII after or before: masking DOM PII first prevents any
-    //    vision false negatives on text, while faces/people remain visible for detection. Let's mask
-    //    DOM PII first if small, or run detector on clean canvas and mask both together.
-    //    Running detector on clean canvas gives highest recall on people/avatars!
-    let visionMs = 0;
-    let backendUsed = "dom-only";
+    const tVision = performance.now();
+    const detections = await detector(RawImage.fromCanvas(canvas), {
+      threshold: 0.45,
+      percentage: false
+    });
+    const visionMs = Math.round((performance.now() - tVision) * 100) / 100;
+    if (!Array.isArray(detections)) {
+      throw new Error("Invalid person detector output. Screenshot blocked.");
+    }
     const visionRedactedRegions = [];
-
-    if (runVisionDetection) {
-      const detectorInfo = await ensureDetector(modelId);
-      backendUsed = detectorInfo.backend;
-      if (detectorInfo.detector) {
-        const tVision = performance.now();
-        const rawImage = RawImage.fromCanvas(canvas);
-        const detections = await detectorInfo.detector(rawImage, {
-          threshold: 0.45,
-          percentage: false
-        });
-        visionMs = Math.round((performance.now() - tVision) * 100) / 100;
-
-        for (const det of detections || []) {
-          const label = String(det?.label || "").toLowerCase();
-          if (!SENSITIVE_VISION_LABELS.has(label)) continue;
-          const b = det.box || {};
-          const xmin = Math.max(0, Number(b.xmin ?? 0));
-          const ymin = Math.max(0, Number(b.ymin ?? 0));
-          const xmax = Math.min(targetWidth, Number(b.xmax ?? 0));
-          const ymax = Math.min(targetHeight, Number(b.ymax ?? 0));
-          const bw = xmax - xmin;
-          const bh = ymax - ymin;
-          if (bw < 8 || bh < 8) continue;
-
-          blurRegionOnCanvas(ctx, canvas, xmin, ymin, bw, bh);
-
-          visionRedactedRegions.push({
-            source: "vision",
-            reason: label,
-            score: Math.round(Number(det.score ?? 0) * 1000) / 1000,
-            element_id: null,
-            box: {
-              x: Math.round((xmin / scaleX) * 10) / 10,
-              y: Math.round((ymin / scaleY) * 10) / 10,
-              width: Math.round((bw / scaleX) * 10) / 10,
-              height: Math.round((bh / scaleY) * 10) / 10
-            }
-          });
-        }
+    for (const det of detections) {
+      if (!det?.label || !Number.isFinite(det.score) || det.score < 0 || det.score > 1) {
+        throw new Error("Invalid detection. Screenshot blocked.");
       }
+      const label = det.label.toLowerCase();
+      if (!SENSITIVE_VISION_LABELS.has(label)) continue;
+      const { xmin, ymin, xmax, ymax } = det.box || {};
+      if (![xmin, ymin, xmax, ymax].every(Number.isFinite)) {
+        throw new Error("Missing person coordinates. Screenshot blocked.");
+      }
+      const x = Math.max(0, xmin);
+      const y = Math.max(0, ymin);
+      const w = Math.min(targetWidth, xmax) - x;
+      const h = Math.min(targetHeight, ymax) - y;
+      maskRegionOnCanvas(ctx, x, y, w, h);
+      visionRedactedRegions.push({
+        source: "vision", reason: label, score: det.score, element_id: null,
+        box: { x: x / scaleX, y: y / scaleY, width: w / scaleX, height: h / scaleY }
+      });
     }
 
     // 2. Apply tight DOM PII masks on top
     const domRedactedRegions = [];
     for (const region of piiRegions) {
       const b = region?.box;
-      if (!b || b.width <= 0 || b.height <= 0) continue;
+
       const rx = b.x * scaleX;
       const ry = b.y * scaleY;
       const rw = b.width * scaleX;
       const rh = b.height * scaleY;
-      maskDomRegionOnCanvas(ctx, rx, ry, rw, rh);
+      maskRegionOnCanvas(ctx, rx, ry, rw, rh);
       domRedactedRegions.push({
         source: region.source || "dom",
         reason: region.reason || "pii",
@@ -330,8 +274,8 @@ async function redactScreenshot(payload) {
         dom_redactions: domRedactedRegions.length,
         vision_redactions: visionRedactedRegions.length,
         total_redactions: allRegions.length,
-        backend: backendUsed,
-        model_id: backendUsed === "dom-only" ? null : activeModelId
+        backend,
+        model_id: modelId
       },
       timings: {
         vision_ms: visionMs,

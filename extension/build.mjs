@@ -10,28 +10,16 @@ const ortDistDir = path.join(distDir, "ort");
 function copyOrtAssets() {
   fs.rmSync(ortDistDir, { recursive: true, force: true });
   fs.mkdirSync(ortDistDir, { recursive: true });
-  const candidateDirs = [
-    path.join(__dirname, "node_modules", "onnxruntime-web", "dist"),
-    path.join(__dirname, "node_modules", "@huggingface", "transformers", "dist"),
-  ];
-  const allowedFiles = new Set([
-    "ort-wasm-simd-threaded.jsep.mjs",
-    "ort-wasm-simd-threaded.jsep.wasm",
-    "ort-wasm-simd-threaded.mjs",
-    "ort-wasm-simd-threaded.wasm",
-  ]);
-
-  let copied = 0;
-  for (const dir of candidateDirs) {
-    if (!fs.existsSync(dir)) continue;
-    for (const file of fs.readdirSync(dir)) {
-      if (allowedFiles.has(file)) {
-        fs.copyFileSync(path.join(dir, file), path.join(ortDistDir, file));
-        copied += 1;
-      }
+  const dir = path.join(__dirname, "node_modules", "onnxruntime-web", "dist");
+  // The selected loader varies with browser capabilities (e.g. asyncify or JSPI).
+  const loaders = fs.readdirSync(dir).filter(name => /^ort-wasm-simd-threaded(\.\w+)?\.mjs$/.test(name));
+  if (!loaders.length) throw new Error("No ONNX Runtime loaders found.");
+  for (const loader of loaders) {
+    for (const file of [loader, loader.replace(/\.mjs$/, ".wasm")]) {
+      fs.copyFileSync(path.join(dir, file), path.join(ortDistDir, file));
     }
   }
-  console.log(`[build] Copied ${copied} ONNX Runtime assets into dist/ort/`);
+  console.log(`[build] Copied ${loaders.length} ONNX Runtime loader/WASM pairs`);
 }
 
 const isWatch = process.argv.includes("--watch");

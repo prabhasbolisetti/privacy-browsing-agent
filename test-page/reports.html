@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fieldwork | Report library</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; font: 16px -apple-system, BlinkMacSystemFont, sans-serif; color: #183034; background: #f5f7f5 }
+    header { display: flex; align-items:center; justify-content:space-between; padding: 18px 5%; background:#133e40; color:white }
+    header b { letter-spacing: -.8px; font-size: 24px }
+    header span { font-size: 13px; color:#bde2d8 }
+    main { max-width:1100px; margin:auto; padding: 32px 5% }
+    h1 { margin: 0 0 24px; font-size: 34px; font-weight: 640; letter-spacing: -1px }
+    h2 { font-size: 18px; margin: 0 0 22px }
+    h3 { font-size: 17px; font-weight: 550; margin: 5px 0 }
+    section, aside { padding: 24px; border-radius: 12px; background:white; border:1px solid #d9e1df }
+    .layout { display:grid; grid-template-columns: 1.5fr 1fr; align-items:start; gap:22px }
+    form { display:flex; gap: 8px }
+    input, select, button { min-width: 0; border:1px solid #b9cac6; font:inherit; padding: 10px 13px; border-radius: 7px; color:inherit; background: white }
+    input { flex:1 }
+    button { background: #106957; color:white; cursor:pointer; border:0 }
+    label, dt, small { display:block; font-size: 13px; color:#587370; margin-bottom: 6px }
+    article { border-top: 1px solid #e3e9e8; padding: 17px 0 10px }
+    a { color: #0c6258; text-decoration-thickness:1px; text-underline-offset:3px }
+    #status { font-size:14px; color:#38635c; margin:22px 0 12px }
+    dl { margin: 0 }
+    dd { font: 17px ui-monospace, monospace; margin:0 0 20px }
+    select { width:100% }
+    @media(max-width: 720px) { .layout { grid-template-columns:1fr } }
+  </style>
+</head>
+<body>
+  <header><b>Fieldwork</b><span>Local demo · Synthetic data</span></header>
+  <main>
+    <h1>Report library</h1>
+    <div class="layout">
+      <section>
+        <h2>Find a report</h2>
+        <form role="search">
+          <input type="search" aria-label="Search reports" placeholder="Search by topic">
+          <button type="submit">Search</button>
+        </form>
+        <p id="status" role="status">3 reports</p>
+        <div id="list">
+          <article><small>Operations · Q1</small><h3><a href="#inventory">Inventory forecast</a></h3></article>
+          <article><small>Engineering · Q2</small><h3><a href="#cloud">Cloud capacity review</a></h3></article>
+          <article><small>Engineering · Q3</small><h3><a href="#storage">Cloud storage trends</a></h3></article>
+        </div>
+      </section>
+      <aside>
+        <h2>Account details</h2>
+        <dl>
+          <dt>Aadhaar</dt><dd><span>2345</span> <span>6789</span> <span>0123</span></dd>
+          <dt>PAN</dt><dd>ABCDE1234F</dd>
+          <dt>UPI ID</dt><dd>demo.user@oksbi</dd>
+          <dt>Mobile</dt><dd>9876543210</dd>
+        </dl>
+        <label for="language">Language</label>
+        <select id="language"><option>English</option><option>Hindi</option></select>
+      </aside>
+    </div>
+  </main>
+  <script>
+    const reports = [...document.querySelectorAll("article")];
+    const statusText = document.querySelector("#status");
+    document.querySelector("form").onsubmit = event => {
+      event.preventDefault();
+      const term = document.querySelector("input").value.toLowerCase();
+      for (const report of reports) report.hidden = !report.innerText.toLowerCase().includes(term);
+      statusText.textContent = reports.filter(report => !report.hidden).length + " search results";
+    };
+    window.onhashchange = () => {
+      const chosen = reports.find(report => report.querySelector("a").hash === location.hash);
+      if (!chosen) return;
+      for (const report of reports) report.hidden = report !== chosen;
+      statusText.textContent = "Opened report";
+      if (!chosen.querySelector("p")) {
+        const details = document.createElement("p");
+        details.textContent = "This report is ready for review.";
+        chosen.append(details);
+      }
+    };
+  </script>
+</body>
+</html>

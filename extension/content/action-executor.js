@@ -4,39 +4,6 @@
   }
   window.__PRIVACY_ACTION_EXECUTOR_LOADED__ = true;
 
-  function findAgentElement(targetId) {
-    if (!targetId) return null;
-    const selector = `[data-agent-id="${CSS.escape(targetId)}"]`;
-
-    function searchRoot(root) {
-      if (!root) return null;
-      const direct = root.querySelector(selector);
-      if (direct) return direct;
-
-      const all = root.querySelectorAll("*");
-      for (const node of all) {
-        if (node.shadowRoot) {
-          const foundInShadow = searchRoot(node.shadowRoot);
-          if (foundInShadow) return foundInShadow;
-        }
-        if (node.tagName === "IFRAME") {
-          try {
-            const frameDoc = node.contentDocument;
-            if (frameDoc) {
-              const foundInFrame = searchRoot(frameDoc);
-              if (foundInFrame) return foundInFrame;
-            }
-          } catch (_) {
-            // Cross-origin iframe
-          }
-        }
-      }
-      return null;
-    }
-
-    return searchRoot(document);
-  }
-
   function flashHighlight(el) {
     if (!el || !el.style) return;
     const prevOutline = el.style.outline;
@@ -68,7 +35,7 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  async function executeAction(command) {
+  async function executeAction(command, snapshot) {
     const t0 = performance.now();
     const { action, target_id, value, scroll_direction, scroll_amount, key } = command;
 
@@ -100,35 +67,22 @@
       };
     }
 
-    if (action === "press_key") {
-      const target = document.activeElement || document.body;
-      const keyName = key || "Enter";
-      const init = { key: keyName, code: keyName, bubbles: true, cancelable: true };
-      target.dispatchEvent(new KeyboardEvent("keydown", init));
-      target.dispatchEvent(new KeyboardEvent("keypress", init));
-      target.dispatchEvent(new KeyboardEvent("keyup", init));
-      if (keyName === "Enter" && target.form && typeof target.form.requestSubmit === "function") {
-        try {
-          target.form.requestSubmit();
-        } catch (_) {
-          // ignore if already handled or invalid
-        }
+    if (action === "press_key" && !target_id) {
+      if (!["Escape", "PageDown", "PageUp", "Tab"].includes(key)) {
+        throw new Error("This key requires a target.");
       }
-      await settle(200);
-      return {
-        ok: true,
-        status: "key_pressed",
-        execute_ms: Math.round((performance.now() - t0) * 100) / 100
-      };
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      return { ok: true, status: "key_pressed", execute_ms: performance.now() - t0 };
     }
 
-    const el = findAgentElement(target_id);
+    const el = globalThis.resolveAgentTarget(target_id, snapshot);
     if (!el) {
       throw new Error(`Target element '${target_id}' is no longer present in the DOM.`);
     }
 
-    el.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+    el.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
     await settle(160);
+    globalThis.resolveAgentTarget(target_id, snapshot);
 
     const rect = el.getBoundingClientRect();
     const style = el.ownerDocument.defaultView.getComputedStyle(el);
@@ -140,13 +94,20 @@
     ) {
       throw new Error(`Target element '${target_id}' is hidden or zero-sized.`);
     }
-    if (el.disabled || el.getAttribute("aria-disabled") === "true") {
+    if (!el.isConnected || el.matches(":disabled") || el.readOnly || el.closest('[inert],[aria-disabled="true"]')) {
       throw new Error(`Target element '${target_id}' is disabled.`);
     }
 
     flashHighlight(el);
 
-    if (action === "click") {
+    if (action === "press_key") {
+      el.focus({ preventScroll: true });
+      const init = { key, code: key, bubbles: true, cancelable: true };
+      const proceed = el.dispatchEvent(new KeyboardEvent("keydown", init)) &&
+        el.dispatchEvent(new KeyboardEvent("keypress", init));
+      el.dispatchEvent(new KeyboardEvent("keyup", init));
+      if (proceed && key === "Enter" && el.form) el.form.requestSubmit();
+    } else if (action === "click") {
       if (typeof el.focus === "function") el.focus({ preventScroll: true });
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
@@ -172,21 +133,19 @@
         throw new Error(`Element '${target_id}' is <${el.tagName.toLowerCase()}>, not <select>.`);
       }
       const options = Array.from(el.options);
-      const matched =
-        options.find((opt) => opt.value.toLowerCase() === desired) ||
-        options.find((opt) => (opt.textContent || "").trim().toLowerCase() === desired) ||
-        options.find((opt) => (opt.textContent || "").trim().toLowerCase().includes(desired));
-      if (!matched) {
+      const matches = options.filter(opt => !opt.matches(":disabled") &&
+        (opt.value.toLowerCase() === desired || opt.label.trim().toLowerCase() === desired));
+      if (matches.length !== 1) {
         throw new Error(`No matching option '${value}' found in <select> '${target_id}'.`);
       }
-      el.value = matched.value;
+      el.selectedIndex = matches[0].index;
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
     } else {
       throw new Error(`Unsupported action '${action}'.`);
     }
 
-    await settle(150);
+    // A navigation may destroy this document immediately after dispatch.
     return {
       ok: true,
       status: "executed",
@@ -196,7 +155,7 @@
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === "EXECUTE_UI_ACTION") {
-      executeAction(message.command)
+      executeAction(message.command, message.snapshot)
         .then((res) => sendResponse(res))
         .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
       return true;

@@ -167,7 +167,7 @@ def test_fastapi_health_and_agent_step_execute():
             is_goal_complete=False,
         )
     )
-    app = create_app(planner=AgentPlanner(vlm_client=stub_vlm))
+    app = create_app(planner=AgentPlanner(vlm_client=stub_vlm, use_fast_path=False))
     client = TestClient(app)
 
     health_resp = client.get("/health")
@@ -200,7 +200,7 @@ def test_fastapi_blocks_action_targeting_redacted_field():
             confidence=0.88,
         )
     )
-    app = create_app(planner=AgentPlanner(vlm_client=stub_vlm))
+    app = create_app(planner=AgentPlanner(vlm_client=stub_vlm, use_fast_path=False))
     client = TestClient(app)
 
     step_resp = client.post("/agent/step", json=_sample_context_dict())
@@ -223,7 +223,7 @@ def test_fastapi_explanation_includes_previous_step_context():
             confidence=0.9,
         )
     )
-    app = create_app(planner=AgentPlanner(vlm_client=stub_vlm))
+    app = create_app(planner=AgentPlanner(vlm_client=stub_vlm, use_fast_path=False))
     client = TestClient(app)
 
     payload = _sample_context_dict()

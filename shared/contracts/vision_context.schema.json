@@ -89,7 +89,7 @@
         "dom_redactions": { "type": "integer", "minimum": 0 },
         "vision_redactions": { "type": "integer", "minimum": 0 },
         "total_redactions": { "type": "integer", "minimum": 0 },
-        "backend": { "type": "string", "enum": ["webgpu", "wasm", "dom-only"] },
+        "backend": { "type": "string", "enum": ["webgpu", "wasm"] },
         "model_id": { "type": ["string", "null"] }
       }
     }

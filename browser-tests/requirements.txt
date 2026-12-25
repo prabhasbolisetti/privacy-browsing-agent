@@ -1,0 +1,2 @@
+-r ../server/requirements.txt
+playwright>=1.50

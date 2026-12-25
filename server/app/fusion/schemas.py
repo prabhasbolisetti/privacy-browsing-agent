@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -23,6 +23,10 @@ class DOMElement(BaseModel):
     placeholder: Optional[str] = None
     value_preview: Optional[str] = None
     href: Optional[str] = None
+    form_id: Optional[str] = None
+    options: list[str] = Field(default_factory=list)
+    is_result: bool = False
+    rel: Optional[Literal["next", "prev"]] = None
     bbox: BoundingBox
     visible: bool
     enabled: bool = True

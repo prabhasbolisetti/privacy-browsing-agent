@@ -4,361 +4,101 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
   <title>Privacy Vision Agent</title>
-  <style>
-    :root {
-      --bg: #0b1120;
-      --panel: #111827;
-      --border: #1f2937;
-      --text: #e5e7eb;
-      --muted: #9ca3af;
-      --accent: #10b981;
-      --accent-hover: #059669;
-      --danger: #ef4444;
-      --warn: #f59e0b;
-    }
-
-    * {
-      box-sizing: border-box;
-    }
-
-    body {
-      margin: 0;
-      padding: 14px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      font-size: 13px;
-      background: var(--bg);
-      color: var(--text);
-    }
-
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 12px;
-    }
-
-    h1 {
-      margin: 0;
-      font-size: 15px;
-      font-weight: 600;
-    }
-
-    .badge {
-      font-size: 11px;
-      padding: 3px 8px;
-      border-radius: 999px;
-      background: rgba(16, 185, 129, 0.14);
-      color: var(--accent);
-      border: 1px solid rgba(16, 185, 129, 0.35);
-    }
-
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 11px;
-      margin-bottom: 10px;
-    }
-
-    label {
-      display: block;
-      font-size: 11px;
-      color: var(--muted);
-      margin-bottom: 4px;
-    }
-
-    textarea,
-    input[type="text"],
-    input[type="number"] {
-      width: 100%;
-      background: #090e1a;
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      color: var(--text);
-      padding: 8px;
-      font-size: 12.5px;
-      outline: none;
-    }
-
-    textarea:focus,
-    input:focus {
-      border-color: var(--accent);
-    }
-
-    .row {
-      display: flex;
-      gap: 8px;
-      margin-top: 8px;
-    }
-
-    .row>div {
-      flex: 1;
-    }
-
-    .btn-row {
-      display: flex;
-      gap: 6px;
-      margin-top: 10px;
-      flex-wrap: wrap;
-    }
-
-    button {
-      border: none;
-      border-radius: 7px;
-      padding: 8px 11px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      color: #fff;
-      background: #1f2937;
-    }
-
-    button:hover:not(:disabled) {
-      background: #374151;
-    }
-
-    button:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
-    button.primary {
-      background: var(--accent);
-      color: #032217;
-    }
-
-    button.primary:hover:not(:disabled) {
-      background: var(--accent-hover);
-    }
-
-    button.danger {
-      background: var(--danger);
-    }
-
-    .metrics {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 6px;
-    }
-
-    .metric {
-      background: #090e1a;
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 7px 9px;
-    }
-
-    .metric .k {
-      font-size: 10.5px;
-      color: var(--muted);
-    }
-
-    .metric .v {
-      font-size: 13px;
-      font-weight: 600;
-      margin-top: 2px;
-    }
-
-    .progress-wrap {
-      margin-top: 8px;
-      background: #090e1a;
-      border-radius: 999px;
-      height: 7px;
-      overflow: hidden;
-      border: 1px solid var(--border);
-    }
-
-    .progress-bar {
-      height: 100%;
-      width: 0%;
-      background: var(--accent);
-      transition: width 0.2s ease;
-    }
-
-    .checkbox-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-top: 8px;
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-
-    .preview-img {
-      width: 100%;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      margin-top: 8px;
-      display: none;
-    }
-
-    .log-list {
-      max-height: 260px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .log-item {
-      background: #090e1a;
-      border: 1px solid var(--border);
-      border-left: 3px solid var(--accent);
-      border-radius: 6px;
-      padding: 7px 9px;
-      font-size: 12px;
-      line-height: 1.4;
-    }
-
-    .log-item.warn {
-      border-left-color: var(--warn);
-    }
-
-    .log-item.error {
-      border-left-color: var(--danger);
-    }
-
-    .mono {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11px;
-      color: var(--muted);
-    }
-
-    .approval-card {
-      display: none;
-      border: 1px solid rgba(16, 185, 129, 0.45);
-      background: linear-gradient(180deg, rgba(16, 185, 129, 0.08), #111827);
-    }
-
-    .approval-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 6px;
-    }
-
-    .approval-title {
-      font-size: 12.5px;
-      font-weight: 700;
-      color: var(--accent);
-    }
-
-    .approval-body {
-      font-size: 12.5px;
-      line-height: 1.45;
-      color: var(--text);
-      margin-bottom: 8px;
-    }
-
-    .action-pill {
-      background: #090e1a;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 6px 8px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11px;
-      color: #cbd5e1;
-      margin-bottom: 8px;
-      word-break: break-word;
-    }
-  </style>
+  <link rel="stylesheet" href="sidepanel.css" />
 </head>
 
 <body>
-  <header>
-    <h1>Privacy Vision Agent</h1>
-    <span id="backend-badge" class="badge">Idle</span>
+  <svg hidden aria-hidden="true">
+    <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></symbol>
+    <symbol id="i-send" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5" /></symbol>
+    <symbol id="i-stop" viewBox="0 0 20 20"><rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" /></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><path class="draw" pathLength="1" d="M4.5 10.5l3.5 3.5 7.5-8" /></symbol>
+    <symbol id="i-alert" viewBox="0 0 20 20"><path d="M10 5.5v5.5M10 14.4v.1" /></symbol>
+    <symbol id="i-pause" viewBox="0 0 20 20"><path d="M6 10h8" /></symbol>
+    <symbol id="i-new" viewBox="0 0 20 20"><path d="M9 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16h9a1.5 1.5 0 0 0 1.5-1.5V11M8 12l.6-2.6L14.5 3.5l2 2-5.9 5.9z" /></symbol>
+    <symbol id="i-settings" viewBox="0 0 20 20"><path d="M3.5 6.5h7M14.5 6.5h2M3.5 13.5h2M9.5 13.5h7" /><circle cx="12.5" cy="6.5" r="2" /><circle cx="7.5" cy="13.5" r="2" /></symbol>
+    <symbol id="i-file" viewBox="0 0 20 20"><path d="M14.5 9.5l-5 5a3 3 0 0 1-4.3-4.3l5.8-5.7a2 2 0 0 1 2.9 2.9l-5.7 5.6a1 1 0 0 1-1.4-1.4l4.8-4.8" /></symbol>
+    <symbol id="i-mask" viewBox="0 0 20 20"><path d="M3.5 5.5h13M3.5 14.5h7" /><rect x="3.5" y="8.2" width="13" height="3.6" rx=".8" fill="currentColor" /></symbol>
+    <symbol id="i-step" viewBox="0 0 20 20"><path d="M6 4.5v11l7-5.5zM15.5 4.5v11" /></symbol>
+    <symbol id="i-close" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15" /></symbol>
+  </svg>
+
+  <header class="top">
+    <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
+    <h1>Privacy Vision</h1>
+    <button id="status-btn" class="status" type="button" data-state="checking" title="Planner connection. Open settings">
+      <span class="dot"></span><span id="status-text">Checking</span>
+    </button>
+    <button id="new-btn" class="icon-btn" type="button" aria-label="New chat" title="New chat"><svg><use href="#i-new" /></svg></button>
+    <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings" title="Settings"><svg><use href="#i-settings" /></svg></button>
   </header>
 
-  <section class="card">
-    <label for="goal-input">Task / Goal</label>
-    <textarea id="goal-input" rows="3"
-      placeholder="e.g. Search for 'quarterly report' and click Apply Filter"></textarea>
-
-    <div class="row">
-      <div>
-        <label for="server-url">Backend URL</label>
-        <input id="server-url" type="text" value="http://127.0.0.1:8000" />
+  <main id="scroller">
+    <section id="welcome" class="welcome">
+      <span class="mark big" aria-hidden="true"><i></i><i></i><i></i></span>
+      <h2>What should I do on this page?</h2>
+      <p>I mask private details I recognize, then a planner on this computer picks each step. Put several tasks in one message and I'll do them in order.</p>
+      <div class="suggestions">
+        <button type="button" data-goal="Search for cloud and open the first result">Search for cloud and open the first result</button>
+        <button type="button" data-goal="Go to books.toscrape.com, click Travel, then open the second result">Go to books.toscrape.com, click Travel, then open the second result</button>
+        <button type="button" data-action="preview">Show me what gets masked here</button>
       </div>
-      <div style="max-width: 76px">
-        <label for="max-steps">Max Steps</label>
+    </section>
+    <div id="chat" class="chat" role="log" aria-live="polite" aria-label="Conversation"></div>
+  </main>
+
+  <footer class="dock">
+    <div id="reload-notice" class="notice" role="alert" hidden>
+      <p><strong>Reload to finish updating.</strong> Chrome is still running an older version of this extension. After reloading, refresh your website tab and open this panel again.</p>
+      <button id="reload-btn" class="primary" type="button">Reload extension</button>
+    </div>
+    <p id="composer-error" class="composer-error" role="alert" hidden></p>
+    <form id="composer" class="composer">
+      <textarea id="goal-input" rows="1" aria-label="Goal for the agent" placeholder="Ask the agent to do something"></textarea>
+      <div class="tools">
+        <button id="plus-btn" class="icon-btn" type="button" aria-label="More options" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu"><svg><use href="#i-plus" /></svg></button>
+        <button id="approval-toggle" class="chip" type="button" aria-pressed="true" title="Ask before every action">Ask first</button>
+        <button id="sensitive-chip" class="chip warn" type="button" title="Open settings" hidden>Sensitive fields on</button>
+        <button id="send-btn" class="send" type="submit" aria-label="Send" disabled>
+          <svg class="go"><use href="#i-send" /></svg><svg class="halt"><use href="#i-stop" /></svg>
+        </button>
+      </div>
+      <div id="plus-menu" class="menu" role="menu" hidden>
+        <button type="button" role="menuitem" aria-disabled="true" id="attach-item"><svg><use href="#i-file" /></svg><span>Attach files</span><small>Planned</small></button>
+        <button type="button" role="menuitem" id="preview-btn"><svg><use href="#i-mask" /></svg><span>Show what gets masked</span></button>
+        <button type="button" role="menuitem" id="step-btn"><svg><use href="#i-step" /></svg><span>Run only one step</span></button>
+      </div>
+    </form>
+    <p class="fineprint">Masking can miss things. Check each step before you approve it.</p>
+  </footer>
+
+  <dialog id="settings" class="sheet" aria-labelledby="settings-title">
+    <form method="dialog">
+      <div class="sheet-head">
+        <h2 id="settings-title">Settings</h2>
+        <button class="icon-btn" aria-label="Close settings"><svg><use href="#i-close" /></svg></button>
+      </div>
+      <label class="field">Planner address
+        <input id="server-url" type="text" inputmode="url" spellcheck="false" autocomplete="off" value="http://127.0.0.1:8000" />
+        <small id="server-note">Checking the planner</small>
+      </label>
+      <label class="field inline"><span>Step limit<small>The most steps for each task</small></span>
         <input id="max-steps" type="number" min="1" max="25" value="8" />
+      </label>
+      <label class="field inline"><span>Act on sensitive fields<small>Weakens protection. Resets when you close the panel.</small></span>
+        <input id="sensitive-toggle" class="switch" type="checkbox" role="switch" />
+      </label>
+      <div class="field inline"><span>Person detector<small id="model-status">Loads on first use</small></span>
+        <button id="warmup-btn" class="quiet" type="button">Load now</button>
       </div>
-    </div>
+      <div id="model-track" class="track" hidden><i id="model-progress"></i></div>
+    </form>
+  </dialog>
 
-    <label class="checkbox-row">
-      <input id="approval-toggle" type="checkbox" checked />
-      Explain &amp; ask before executing
-    </label>
-
-    <label class="checkbox-row">
-      <input id="vision-toggle" type="checkbox" checked />
-      Enable local WebGPU/WASM face &amp; person redaction
-    </label>
-
-    <label class="checkbox-row">
-      <input id="sensitive-toggle" type="checkbox" />
-      Allow acting on sensitive fields (off by default)
-    </label>
-
-    <div class="btn-row">
-      <button id="send-btn" class="primary">Send</button>
-      <button id="run-btn" class="primary">Run Goal</button>
-      <button id="step-btn">Single Step</button>
-      <button id="stop-btn" class="danger" disabled>Stop</button>
-      <button id="preview-btn">Test Redaction</button>
-      <button id="warmup-btn">Warmup Model</button>
-    </div>
-  </section>
-
-  <section id="approval-card" class="card approval-card">
-    <div class="approval-header">
-      <span class="approval-title">What Happened &amp; Next Action</span>
-      <span id="approval-step-badge" class="badge">Step 1</span>
-    </div>
-    <div id="approval-explanation" class="approval-body"></div>
-    <div id="approval-action-detail" class="action-pill"></div>
-    <div id="approval-actions" class="btn-row" style="margin-top: 6px">
-      <button id="approve-btn" class="primary">Approve &amp; Execute</button>
-      <button id="cancel-btn" class="danger">Cancel</button>
-    </div>
-  </section>
-
-  <section class="card">
-    <div class="metrics">
-      <div class="metric">
-        <div class="k">Vision Model</div>
-        <div id="model-status" class="v">Not loaded</div>
-      </div>
-      <div class="metric">
-        <div class="k">Redactions (DOM / Vision)</div>
-        <div id="redaction-count" class="v">0 / 0</div>
-      </div>
-      <div class="metric">
-        <div class="k">Client (DOM + Redact)</div>
-        <div id="client-latency" class="v">-</div>
-      </div>
-      <div class="metric">
-        <div class="k">Server + Exec Latency</div>
-        <div id="server-latency" class="v">-</div>
-      </div>
-    </div>
-    <div class="progress-wrap">
-      <div id="model-progress" class="progress-bar"></div>
-    </div>
-    <div id="stage-text" class="mono" style="margin-top: 6px">Ready.</div>
-    <img id="preview-img" class="preview-img" alt="Sanitized screenshot preview" />
-  </section>
-
-  <section class="card">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px">
-      <label style="margin: 0">Execution &amp; Privacy Log</label>
-      <button id="clear-log-btn" style="padding: 3px 8px; font-size: 11px">Clear</button>
-    </div>
-    <div id="log-list" class="log-list"></div>
-  </section>
-
+  <script src="../content/privacy.js"></script>
+  <script src="format.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 
